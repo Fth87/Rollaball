@@ -4,7 +4,7 @@ using TMPro;
 
 public class PlayerController : MonoBehaviour
 {
-    public float speed = 10;
+    public float speed = 0;
     // Modifikasi: lompat dengan tombol Space (action "Jump")
     public float jumpForce = 4;
     public TextMeshProUGUI countText;
@@ -63,12 +63,12 @@ public class PlayerController : MonoBehaviour
         }
     }
 
-    void OnCollisionEnter(Collision collision)
+    private void OnCollisionEnter(Collision collision)
     {
         if (collision.gameObject.CompareTag("Enemy"))
         {
             Destroy(gameObject);
-            winTextObject.SetActive(true);
+            winTextObject.gameObject.SetActive(true);
             winTextObject.GetComponent<TextMeshProUGUI>().text = "You Lose!";
         }
     }

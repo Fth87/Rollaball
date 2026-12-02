@@ -60,46 +60,21 @@ public static class RollABallBuilder
         Directory.CreateDirectory("Assets/Materials");
         Directory.CreateDirectory("Assets/Prefabs");
         AssetDatabase.DeleteAsset(ScenePath);
-        foreach (var n in new[] { "Background", "Player", "PickUp", "Wall", "Enemy", "Obstacle" })
+        foreach (var n in new[] { "Background", "Player", "PickUp", "Walls", "Enemy", "Dynamic Obstacle", "Wall", "Obstacle" })
             AssetDatabase.DeleteAsset("Assets/Materials/" + n + ".mat");
 
         var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
 
-        // 1. Setting up the game
+        // 1. Setting up the Game
         var background = Mat("Background", new Color32(130, 130, 130, 255), 0.25f);
         var playerMat = Mat("Player", new Color32(0, 220, 255, 255), 0.75f);
         var ground = Prim(PrimitiveType.Plane, "Ground", Vector3.zero, new Vector3(2, 1, 2), background);
-
+        var player = Prim(PrimitiveType.Sphere, "Player", new Vector3(0, 0.5f, 0), Vector3.one, playerMat);
         var light = GameObject.Find("Directional Light");
         light.GetComponent<Light>().color = Color.white;
         light.transform.rotation = Quaternion.Euler(50, 50, 0);
 
-        // 4. Setting up the Play Area
-        var wallMat = Mat("Wall", new Color32(80, 80, 90, 255), 0.25f);
-        var walls = new GameObject("Walls").transform;
-        Prim(PrimitiveType.Cube, "West Wall", new Vector3(-10, 0, 0), new Vector3(0.5f, 2, 20.5f), wallMat, walls);
-        Prim(PrimitiveType.Cube, "East Wall", new Vector3(10, 0, 0), new Vector3(0.5f, 2, 20.5f), wallMat, walls);
-        Prim(PrimitiveType.Cube, "North Wall", new Vector3(0, 0, 10), new Vector3(20.5f, 2, 0.5f), wallMat, walls);
-        Prim(PrimitiveType.Cube, "South Wall", new Vector3(0, 0, -10), new Vector3(20.5f, 2, 0.5f), wallMat, walls);
-
-        // 8. AI Navigation: rintangan statis, lalu bake NavMesh pada Ground
-        var obstacleMat = Mat("Obstacle", new Color32(255, 140, 0, 255), 0.25f);
-        var obstacles = new GameObject("Static Obstacles").transform;
-        Prim(PrimitiveType.Cube, "Obstacle Left", new Vector3(-6, 1, 0), new Vector3(1, 2, 6), obstacleMat, obstacles);
-        Prim(PrimitiveType.Cube, "Obstacle Right", new Vector3(6, 1, 0), new Vector3(1, 2, 6), obstacleMat, obstacles);
-        var surface = ground.AddComponent<NavMeshSurface>();
-        surface.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
-        surface.BuildNavMesh();
-        AssetDatabase.DeleteAsset("Assets/Scenes/MiniGame_NavMesh.asset");
-        AssetDatabase.CreateAsset(surface.navMeshData, "Assets/Scenes/MiniGame_NavMesh.asset");
-
-        // Rintangan dinamis: bisa didorong player, NavMesh di-carve saat runtime
-        var dyn = Prim(PrimitiveType.Cube, "Dynamic Obstacle", new Vector3(0, 0.75f, -7), new Vector3(1.5f, 1.5f, 1.5f), obstacleMat);
-        dyn.AddComponent<Rigidbody>().mass = 2;
-        dyn.AddComponent<NavMeshObstacle>().carving = true;
-
         // 2. Moving the Player
-        var player = Prim(PrimitiveType.Sphere, "Player", new Vector3(0, 0.5f, 0), Vector3.one, playerMat);
         player.tag = "Player";
         player.AddComponent<Rigidbody>();
         var input = player.AddComponent<PlayerInput>();
@@ -114,21 +89,32 @@ public static class RollABallBuilder
         cam.transform.SetPositionAndRotation(new Vector3(0, 10, -10), Quaternion.Euler(45, 0, 0));
         cam.AddComponent<CameraController>().player = player;
 
-        // 5 & 6. Collectibles (Prefab, trigger, kinematic Rigidbody, tag PickUp)
-        var pickupMat = Mat("PickUp", new Color32(255, 200, 0, 255), 0.5f);
+        // 4. Setting up the Play Area
+        var wallsMat = Mat("Walls", new Color32(79, 79, 79, 255), 0.25f);
+        var walls = new GameObject("Walls").transform;
+        var wallScale = new Vector3(0.5f, 2, 20.5f);
+        Prim(PrimitiveType.Cube, "West Wall", new Vector3(-10, 0, 0), wallScale, wallsMat, walls);
+        Prim(PrimitiveType.Cube, "East Wall", new Vector3(10, 0, 0), wallScale, wallsMat, walls);
+        Prim(PrimitiveType.Cube, "North Wall", new Vector3(0, 0, 10), wallScale, wallsMat, walls).transform.rotation = Quaternion.Euler(0, 90, 0);
+        Prim(PrimitiveType.Cube, "South Wall", new Vector3(0, 0, -10), wallScale, wallsMat, walls).transform.rotation = Quaternion.Euler(0, 90, 0);
+
+        // 5. Creating Collectibles + 6. Detecting Collisions
+        var pickupMat = Mat("PickUp", new Color32(255, 200, 0, 255), 0.25f); // duplikat Background, warna diganti
         var proto = Prim(PrimitiveType.Cube, "PickUp", new Vector3(0, 0.5f, 0), new Vector3(0.5f, 0.5f, 0.5f), pickupMat);
         proto.transform.rotation = Quaternion.Euler(45, 45, 45);
+        proto.AddComponent<Rotator>();
         proto.tag = "PickUp";
         proto.GetComponent<BoxCollider>().isTrigger = true;
-        proto.AddComponent<Rigidbody>().isKinematic = true;
-        proto.AddComponent<Rotator>();
-        var prefab = PrefabUtility.SaveAsPrefabAsset(proto, "Assets/Prefabs/PickUp.prefab");
+        var prb = proto.AddComponent<Rigidbody>();
+        prb.useGravity = false;
+        prb.isKinematic = true;
+        var pickupPrefab = PrefabUtility.SaveAsPrefabAsset(proto, "Assets/Prefabs/PickUp.prefab");
         Object.DestroyImmediate(proto);
         var pickupParent = new GameObject("PickUp Parent").transform;
         for (int i = 0; i < 12; i++)
         {
             float a = i * Mathf.PI * 2 / 12;
-            var p = (GameObject)PrefabUtility.InstantiatePrefab(prefab, pickupParent);
+            var p = (GameObject)PrefabUtility.InstantiatePrefab(pickupPrefab, pickupParent);
             p.transform.position = new Vector3(Mathf.Cos(a) * 4, 0.5f, Mathf.Sin(a) * 4);
         }
 
@@ -136,34 +122,64 @@ public static class RollABallBuilder
         var canvasGo = new GameObject("Canvas", typeof(Canvas), typeof(UnityEngine.UI.CanvasScaler), typeof(UnityEngine.UI.GraphicRaycaster));
         canvasGo.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
         new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
-        var countText = Text("CountText", canvasGo.transform, "Count: 0", new Vector2(0, 1), new Vector2(10, -10), TextAlignmentOptions.TopLeft);
-        var winText = Text("WinText", canvasGo.transform, "You Win!", new Vector2(0.5f, 0.5f), new Vector2(0, 0), TextAlignmentOptions.Center);
-        winText.fontSize = 48;
+        var countText = Text("CountText", canvasGo.transform, "Count Text", new Vector2(0, 1), new Vector2(10, -10), TextAlignmentOptions.TopLeft);
+        var winText = Text("WinText", canvasGo.transform, "You Win!", new Vector2(0.5f, 0.5f), new Vector2(0, 100), TextAlignmentOptions.Center);
+        winText.fontSize = 32;
         winText.color = Color.black;
         pc.countText = countText;
         pc.winTextObject = winText.gameObject;
 
-        // 8. Enemy yang mengejar Player
-        var enemy = Prim(PrimitiveType.Cube, "Enemy", new Vector3(8, 0.5f, 8), Vector3.one, Mat("Enemy", new Color32(220, 40, 40, 255), 0.5f));
-        enemy.tag = "Enemy";
-        var agent = enemy.AddComponent<NavMeshAgent>();
-        agent.speed = 2.5f;
-        agent.baseOffset = 0.5f;
+        // 8. Adding AI Navigation: Enemy (parent + EnemyBody)
+        var enemy = new GameObject("Enemy");
+        enemy.transform.position = new Vector3(8, 0, 8); // tutorial: pindahkan parent Enemy, bukan EnemyBody
+        var body = Prim(PrimitiveType.Cube, "EnemyBody", new Vector3(0, 0.5f, 0), new Vector3(0.5f, 1, 0.5f), Mat("Enemy", new Color32(200, 30, 30, 255), 0.25f), enemy.transform);
+        body.tag = "Enemy";
+        enemy.AddComponent<NavMeshAgent>().speed = 2.5f;
         enemy.AddComponent<EnemyMovement>().player = player.transform;
 
+        // Rintangan statis (termasuk ramp) sebagai child Ground, lalu bake
+        foreach (var (name, pos, rot, scale) in new[] {
+            ("Obstacle", new Vector3(-6, 0.5f, 3), Vector3.zero, new Vector3(1, 1, 4)),
+            ("Obstacle", new Vector3(6, 0.5f, -3), Vector3.zero, new Vector3(4, 1, 1)),
+            ("Ramp", new Vector3(-5, 0.4f, -5), new Vector3(-15, 0, 0), new Vector3(2, 0.2f, 4)) })
+        {
+            var o = Prim(PrimitiveType.Cube, name, pos, scale);
+            o.transform.rotation = Quaternion.Euler(rot);
+            o.transform.SetParent(ground.transform, true);
+        }
+        var surface = ground.AddComponent<NavMeshSurface>();
+        surface.collectObjects = CollectObjects.Children; // "Current Object Hierarchy"
+        surface.BuildNavMesh();
+        AssetDatabase.DeleteAsset("Assets/Scenes/MiniGame_NavMesh.asset");
+        AssetDatabase.CreateAsset(surface.navMeshData, "Assets/Scenes/MiniGame_NavMesh.asset");
+
+        // Rintangan dinamis: prefab DynamicBox
+        var dyn = Prim(PrimitiveType.Cube, "DynamicBox", new Vector3(0, 0.5f, 0), Vector3.one, Mat("Dynamic Obstacle", new Color32(140, 90, 200, 255), 0.25f));
+        dyn.AddComponent<Rigidbody>().mass = 0.1f;
+        dyn.AddComponent<NavMeshObstacle>().carving = true;
+        var dynPrefab = PrefabUtility.SaveAsPrefabAsset(dyn, "Assets/Prefabs/DynamicBox.prefab");
+        Object.DestroyImmediate(dyn);
+        var dynParent = new GameObject("Dynamic Boxes").transform;
+        foreach (var pos in new[] { new Vector3(0, 0.5f, -7), new Vector3(7, 0.5f, 3), new Vector3(-2, 0.5f, 7) })
+            ((GameObject)PrefabUtility.InstantiatePrefab(dynPrefab, dynParent)).transform.position = pos;
+
         EditorSceneManager.SaveScene(scene, ScenePath);
+
+        // 9. Building the Game
         EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
         PlayerSettings.productName = "Rollaball";
+        PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+        PlayerSettings.defaultScreenWidth = 1024;
+        PlayerSettings.defaultScreenHeight = 768;
         AssetDatabase.SaveAssets();
 
-        Directory.CreateDirectory("../screenshots");
+        Directory.CreateDirectory("Screenshots");
+        countText.text = "Count: 0";
         winText.gameObject.SetActive(false);
-        Shot(Camera.main, canvasGo.GetComponent<Canvas>(), "../screenshots/1_gameplay.png");
+        Shot(Camera.main, canvasGo.GetComponent<Canvas>(), "Screenshots/1_gameplay.png");
         var top = new GameObject("TopCam").AddComponent<Camera>();
         top.transform.SetPositionAndRotation(new Vector3(0, 22, -13), Quaternion.Euler(60, 0, 0));
-        Shot(top, canvasGo.GetComponent<Canvas>(), "../screenshots/2_overview.png");
-        Object.DestroyImmediate(top.gameObject);
-        winText.gameObject.SetActive(true);
+        Shot(top, canvasGo.GetComponent<Canvas>(), "Screenshots/2_overview.png");
         EditorSceneManager.OpenScene(ScenePath); // buang perubahan sementara untuk screenshot
     }
 
